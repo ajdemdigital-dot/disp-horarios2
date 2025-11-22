@@ -1,0 +1,11 @@
+-- 5. UPDATE PROFILES SCHEMA
+-- Script para añadir campos adicionales al perfil de usuario
+-- Ejecutar este script en el SQL Editor de Supabase
+
+ALTER TABLE public.profiles 
+ADD COLUMN IF NOT EXISTS bio text,
+ADD COLUMN IF NOT EXISTS website text;
+
+-- Comentario de seguridad:
+-- Las políticas RLS existentes ya cubren 'update' para el propio usuario,
+-- por lo que no es necesario añadir nuevas políticas para estos campos.

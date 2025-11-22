@@ -1,0 +1,37 @@
+
+-- 26. MODERATION SYSTEM (US-MOD-001)
+
+-- 1. Tabla de Reportes
+CREATE TABLE IF NOT EXISTS public.reports (
+  id uuid default gen_random_uuid() primary key,
+  reporter_id uuid not null references public.profiles(id),
+  target_type text not null check (target_type in ('POST', 'COMMENT')),
+  target_id uuid not null, -- ID del post o comentario (sin FK dura para permitir polimorfismo simple o borrado suave)
+  reason text not null,
+  status text default 'PENDING' check (status in ('PENDING', 'RESOLVED', 'DISMISSED')),
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 2. Seguridad RLS
+ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
+
+-- Lectura:
+-- Usuarios normales: Solo ven sus propios reportes.
+-- Admins: Ven todos.
+CREATE POLICY "Usuarios ven sus reportes" ON public.reports FOR SELECT USING (auth.uid() = reporter_id);
+
+CREATE POLICY "Admins ven todos los reportes" ON public.reports FOR SELECT USING (
+  EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'ADMIN')
+);
+
+-- Inserción: Cualquier usuario autenticado puede reportar.
+CREATE POLICY "Usuarios pueden crear reportes" ON public.reports FOR INSERT WITH CHECK (auth.uid() = reporter_id);
+
+-- Actualización: Solo Admins pueden cambiar estado (Resolver/Desestimar).
+CREATE POLICY "Admins gestionan reportes" ON public.reports FOR UPDATE USING (
+  EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'ADMIN')
+);
+
+-- 3. Indices
+CREATE INDEX IF NOT EXISTS reports_status_idx ON public.reports(status);
+CREATE INDEX IF NOT EXISTS reports_target_idx ON public.reports(target_id);

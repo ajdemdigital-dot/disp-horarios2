@@ -1,0 +1,26 @@
+-- 6. RESOURCES TABLE
+-- Tabla para la Biblioteca de Recursos (US-012)
+
+create table public.resources (
+  id uuid default gen_random_uuid() primary key,
+  author_id uuid not null references public.profiles(id),
+  title text not null,
+  description text,
+  url text not null, -- Enlace al recurso (Drive, Dropbox, Web externa)
+  category text, -- Categoría (IA, Ciberseguridad, etc.)
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Habilitar RLS
+alter table public.resources enable row level security;
+
+-- Políticas de Seguridad
+create policy "Recursos visibles para todos los autenticados" 
+on public.resources for select using ( auth.role() = 'authenticated' );
+
+create policy "Usuarios autenticados pueden crear recursos" 
+on public.resources for insert with check ( auth.uid() = author_id );
+
+-- Indices
+create index resources_author_id_idx on public.resources(author_id);
+create index resources_category_idx on public.resources(category);

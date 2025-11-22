@@ -1,0 +1,55 @@
+
+-- 29. FIX REGISTRATION TRIGGER (HOTFIX BUG-005)
+-- Este script relaja la restricción de "Código Requerido" para permitir que
+-- el login con Google cree el perfil automáticamente y evitar el sidebar vacío.
+
+CREATE OR REPLACE FUNCTION public.handle_new_user() 
+RETURNS TRIGGER AS $$
+DECLARE
+  reg_code text;
+  code_role user_role;
+  code_record_id uuid;
+BEGIN
+  -- Intentar obtener código (si existiera en un futuro flujo de registro manual)
+  reg_code := new.raw_user_meta_data->>'registration_code';
+
+  -- Lógica Híbrida:
+  -- 1. Si hay código, validarlo y usar su rol.
+  -- 2. Si NO hay código (Login Google directo), asignar rol por defecto 'TEACHER'.
+
+  IF reg_code IS NOT NULL THEN
+      -- Verificar si el código existe y no ha sido usado
+      SELECT id, role INTO code_record_id, code_role
+      FROM public.registration_codes
+      WHERE code = reg_code AND is_used = false;
+
+      IF code_record_id IS NULL THEN
+        RAISE EXCEPTION 'Código de registro inválido.';
+      END IF;
+
+      -- Marcar usado
+      UPDATE public.registration_codes SET is_used = true WHERE id = code_record_id;
+  ELSE
+      -- Fallback para Google Auth estándar
+      code_role := 'TEACHER';
+  END IF;
+
+  -- Crear el perfil de forma segura (ON CONFLICT DO NOTHING evita errores si se reintenta)
+  INSERT INTO public.profiles (id, full_name, avatar_url, role)
+  VALUES (
+    new.id, 
+    COALESCE(new.raw_user_meta_data->>'full_name', 'Nuevo Usuario'), 
+    COALESCE(new.raw_user_meta_data->>'avatar_url', 'https://ui-avatars.com/api/?name=' || COALESCE(new.raw_user_meta_data->>'full_name', 'U')),
+    code_role
+  )
+  ON CONFLICT (id) DO NOTHING;
+
+  RETURN new;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Asegurar que el trigger está activo
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();

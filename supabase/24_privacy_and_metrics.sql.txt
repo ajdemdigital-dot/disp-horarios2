@@ -1,0 +1,57 @@
+
+-- 24. PRIVACY AND METRICS SYSTEM (Sprint 4)
+-- US-PRIV-001 & US-MET-001
+
+-- 1. Actualizar Profiles con configuración de privacidad
+ALTER TABLE public.profiles 
+ADD COLUMN IF NOT EXISTS contact_visibility text default 'COORDINATOR' CHECK (contact_visibility IN ('ALL', 'COORDINATOR', 'NONE'));
+
+-- 2. Tabla de Métricas de Usuario (Separada para no ensuciar profiles y facilitar recalculo)
+CREATE TABLE IF NOT EXISTS public.user_metrics (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  flexibility_score integer default 0, -- 0 a 5
+  reliability_score integer default 0, -- 0 a 100
+  response_time_hours integer default 0,
+  occupancy_rate integer default 0, -- 0 a 100
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 3. Seguridad RLS para Métricas
+ALTER TABLE public.user_metrics ENABLE ROW LEVEL SECURITY;
+
+-- Lectura: Visible para todos los autenticados (necesario para el ranking que ve el coordinador, y el usuario propio)
+CREATE POLICY "Métricas visibles para autenticados" 
+ON public.user_metrics FOR SELECT 
+USING (auth.role() = 'authenticated');
+
+-- Escritura: Por ahora, permitimos que el sistema (o triggers futuros) escriban. 
+-- Para simplificar en este sprint, permitimos que triggers o funciones del servidor lo manejen, 
+-- pero si usamos llamadas directas desde cliente (simulando cálculo backend), el admin/coordinador podría actualizar.
+-- Dejamos política de insert/update restringida a Admin o el propio usuario (si calculamos en cliente temporalmente).
+CREATE POLICY "Admins gestionan métricas" 
+ON public.user_metrics FOR ALL 
+USING (
+  EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (role = 'ADMIN' OR role = 'COORDINATOR'))
+);
+
+-- 4. Insertar métricas por defecto al crear usuario (Trigger)
+CREATE OR REPLACE FUNCTION public.handle_new_user_metrics()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.user_metrics (user_id, flexibility_score, reliability_score, response_time_hours, occupancy_rate)
+  VALUES (NEW.id, 0, 100, 24, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Vincular al trigger de creación de perfil (profiles)
+DROP TRIGGER IF EXISTS on_profile_created_metrics ON public.profiles;
+CREATE TRIGGER on_profile_created_metrics
+  AFTER INSERT ON public.profiles
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user_metrics();
+
+-- 5. Poblar métricas para usuarios existentes si la tabla estaba vacía
+INSERT INTO public.user_metrics (user_id, flexibility_score, reliability_score, response_time_hours, occupancy_rate)
+SELECT id, 3, 90, 12, 45 FROM public.profiles
+WHERE id NOT IN (SELECT user_id FROM public.user_metrics);

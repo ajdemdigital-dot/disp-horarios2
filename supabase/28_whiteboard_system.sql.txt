@@ -1,0 +1,30 @@
+
+-- 28. WHITEBOARD SYSTEM (US-COL-001)
+
+-- 1. Tabla de Elementos de Pizarra
+CREATE TABLE IF NOT EXISTS public.whiteboard_elements (
+  id uuid default gen_random_uuid() primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  content text,
+  color text default 'yellow',
+  x integer default 0,
+  y integer default 0,
+  created_by uuid references public.profiles(id),
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now())
+);
+
+-- 2. Seguridad (RLS)
+ALTER TABLE public.whiteboard_elements ENABLE ROW LEVEL SECURITY;
+
+-- Policies
+-- Lectura: Miembros del grupo (simplificado a autenticados por consistencia con grupos públicos, 
+-- idealmente usaría EXISTS en group_members)
+CREATE POLICY "Ver pizarra" ON public.whiteboard_elements FOR SELECT USING (auth.role() = 'authenticated');
+
+-- Escritura: Miembros del grupo
+CREATE POLICY "Editar pizarra" ON public.whiteboard_elements FOR ALL USING (auth.role() = 'authenticated');
+
+-- 3. Realtime
+-- Habilitar la publicación de eventos para esta tabla para que Supabase Realtime funcione
+alter publication supabase_realtime add table public.whiteboard_elements;

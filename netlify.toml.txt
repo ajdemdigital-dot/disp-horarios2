@@ -1,0 +1,14 @@
+# Configuración de despliegue para Netlify (React SPA)
+
+[build]
+  # Comando que Netlify ejecutará para construir el proyecto
+  command = "npm run build"
+  # Directorio donde Vite genera los archivos estáticos
+  publish = "dist"
+
+# Regla de redirección crítica para Single Page Applications (SPA)
+# Redirige todas las peticiones al index.html para que React Router maneje las rutas
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

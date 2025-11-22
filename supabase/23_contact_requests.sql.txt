@@ -1,0 +1,35 @@
+
+-- 23. CONTACT REQUESTS SYSTEM (US-PRIV-002)
+
+-- Tabla para gestionar solicitudes de acceso a datos de contacto privados
+CREATE TABLE IF NOT EXISTS public.contact_requests (
+  id uuid default gen_random_uuid() primary key,
+  requester_id uuid not null references public.profiles(id),
+  target_user_id uuid not null references public.profiles(id),
+  status text default 'PENDING' check (status in ('PENDING', 'APPROVED', 'REJECTED')),
+  reason text, -- Motivo de la solicitud
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Índices
+CREATE INDEX IF NOT EXISTS contact_requests_target_idx ON public.contact_requests(target_user_id);
+CREATE INDEX IF NOT EXISTS contact_requests_requester_idx ON public.contact_requests(requester_id);
+
+-- Seguridad (RLS)
+ALTER TABLE public.contact_requests ENABLE ROW LEVEL SECURITY;
+
+-- Políticas
+-- Lectura: El solicitante y el destinatario pueden ver la solicitud
+CREATE POLICY "Ver solicitudes propias" 
+ON public.contact_requests FOR SELECT 
+USING (auth.uid() = requester_id OR auth.uid() = target_user_id);
+
+-- Inserción: Cualquier usuario autenticado puede solicitar contacto
+CREATE POLICY "Crear solicitudes de contacto" 
+ON public.contact_requests FOR INSERT 
+WITH CHECK (auth.uid() = requester_id);
+
+-- Actualización: Solo el destinatario puede aprobar/rechazar (cambiar status)
+CREATE POLICY "Gestionar solicitudes recibidas" 
+ON public.contact_requests FOR UPDATE 
+USING (auth.uid() = target_user_id);

@@ -1,0 +1,39 @@
+
+-- 17. MENTORSHIP SYSTEM (US-021)
+
+-- 1. Actualizar Perfiles para flag de mentor
+ALTER TABLE public.profiles 
+ADD COLUMN IF NOT EXISTS is_mentor boolean default false;
+
+-- 2. Tabla de Solicitudes de Mentoría
+CREATE TABLE IF NOT EXISTS public.mentorship_requests (
+  id uuid default gen_random_uuid() primary key,
+  mentor_id uuid not null references public.profiles(id),
+  student_id uuid not null references public.profiles(id),
+  status text default 'PENDING' check (status in ('PENDING', 'ACCEPTED', 'REJECTED')),
+  message text,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Indices
+CREATE INDEX IF NOT EXISTS mentorship_mentor_idx ON public.mentorship_requests(mentor_id);
+CREATE INDEX IF NOT EXISTS mentorship_student_idx ON public.mentorship_requests(student_id);
+
+-- 3. Seguridad (RLS)
+ALTER TABLE public.mentorship_requests ENABLE ROW LEVEL SECURITY;
+
+-- Policies
+-- Lectura: Un usuario ve las solicitudes donde es mentor o estudiante
+CREATE POLICY "Usuarios ven sus solicitudes de mentoría" 
+ON public.mentorship_requests FOR SELECT 
+USING (auth.uid() = mentor_id OR auth.uid() = student_id);
+
+-- Inserción: Un estudiante crea una solicitud para un mentor
+CREATE POLICY "Estudiantes solicitan mentoría" 
+ON public.mentorship_requests FOR INSERT 
+WITH CHECK (auth.uid() = student_id);
+
+-- Actualización: El mentor puede cambiar el estado (Aceptar/Rechazar)
+CREATE POLICY "Mentores actualizan estado" 
+ON public.mentorship_requests FOR UPDATE 
+USING (auth.uid() = mentor_id);

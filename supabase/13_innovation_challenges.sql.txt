@@ -1,0 +1,33 @@
+
+-- 13. INNOVATION CHALLENGES SYSTEM (US-018)
+
+-- 1. Añadir nuevo tipo de post
+ALTER TYPE post_type ADD VALUE IF NOT EXISTS 'INNOVATION_CHALLENGE';
+
+-- 2. Añadir campo de solución aceptada a comentarios
+ALTER TABLE public.comments 
+ADD COLUMN IF NOT EXISTS is_accepted boolean default false;
+
+-- 3. Actualizar Políticas de Seguridad (RLS) para comentarios
+-- Necesitamos permitir que el AUTOR DEL POST pueda actualizar el campo is_accepted 
+-- de un comentario, aunque el comentario NO sea suyo.
+
+-- Primero, eliminamos políticas de actualización previas si existen conflicto o son muy restrictivas
+DROP POLICY IF EXISTS "Usuarios pueden editar sus propios comentarios" ON public.comments;
+DROP POLICY IF EXISTS "Autores de post pueden marcar soluciones" ON public.comments;
+
+-- Política 1: El autor del comentario puede editar su propio texto (pero no marcarse como aceptado por seguridad, aunque UI lo oculte)
+CREATE POLICY "Usuarios pueden editar sus propios comentarios"
+ON public.comments
+FOR UPDATE
+USING ( auth.uid() = author_id );
+
+-- Política 2: El autor del POST puede actualizar cualquier comentario en SU post (para marcar solución)
+CREATE POLICY "Autores de post pueden marcar soluciones"
+ON public.comments
+FOR UPDATE
+USING ( 
+  auth.uid() IN (
+    SELECT author_id FROM public.posts WHERE id = post_id
+  )
+);

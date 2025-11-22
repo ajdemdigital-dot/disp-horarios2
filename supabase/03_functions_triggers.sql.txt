@@ -1,0 +1,56 @@
+-- 1. TRIGGER PARA CREAR PERFIL AUTOMÁTICAMENTE
+-- Cuando un usuario se registra en Supabase Auth, creamos su entrada en public.profiles
+create or replace function public.handle_new_user() 
+returns trigger as $$
+begin
+  insert into public.profiles (id, full_name, avatar_url, role)
+  values (
+    new.id, 
+    new.raw_user_meta_data->>'full_name', 
+    'https://ui-avatars.com/api/?name=' || replace(new.raw_user_meta_data->>'full_name', ' ', '+'), -- Avatar por defecto
+    'TEACHER'
+  );
+  return new;
+end;
+$$ language plpgsql security definer;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+
+
+-- 2. LÓGICA DE CONTEO DE VOTOS (Gamificación)
+-- Actualiza automáticamente el campo votes_count en la tabla posts cuando se vota.
+-- Esto evita tener que hacer COUNT(*) cada vez que cargamos el feed.
+
+create or replace function public.handle_vote_update()
+returns trigger as $$
+begin
+  if (TG_OP = 'INSERT') then
+    -- Nuevo voto
+    update public.posts 
+    set votes_count = votes_count + NEW.vote_type
+    where id = NEW.post_id;
+    
+    -- Dar puntos al autor del post (Ejemplo: +1 punto por voto recibido)
+    -- update public.profiles set points = points + 1 where id = (select author_id from public.posts where id = NEW.post_id);
+    
+  elsif (TG_OP = 'DELETE') then
+    -- Voto retirado
+    update public.posts 
+    set votes_count = votes_count - OLD.vote_type
+    where id = OLD.post_id;
+    
+  elsif (TG_OP = 'UPDATE') then
+    -- Cambio de voto (ej. de +1 a -1, la diferencia es -2)
+    update public.posts 
+    set votes_count = votes_count - OLD.vote_type + NEW.vote_type
+    where id = NEW.post_id;
+  end if;
+  return null;
+end;
+$$ language plpgsql security definer;
+
+create trigger on_vote_change
+  after insert or update or delete on public.votes
+  for each row execute procedure public.handle_vote_update();

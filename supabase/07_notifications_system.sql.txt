@@ -1,0 +1,60 @@
+-- 7. NOTIFICATIONS SYSTEM
+-- Tabla para almacenar las alertas de los usuarios
+
+create table public.notifications (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade, -- Quien recibe la notificación
+  message text not null,
+  read boolean default false,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Habilitar RLS
+alter table public.notifications enable row level security;
+
+-- Políticas de Seguridad
+-- El usuario solo puede ver sus propias notificaciones
+create policy "Usuarios ven sus propias notificaciones" 
+on public.notifications for select using ( auth.uid() = user_id );
+
+-- El usuario puede actualizar (marcar como leída) sus notificaciones
+create policy "Usuarios pueden actualizar sus notificaciones" 
+on public.notifications for update using ( auth.uid() = user_id );
+
+-- Trigger Automático: Notificar al autor del post cuando hay un nuevo comentario
+create or replace function public.handle_new_comment_notification()
+returns trigger as $$
+declare
+  post_author_id uuid;
+  post_title text;
+  commenter_name text;
+begin
+  -- Obtener el ID del autor del post y el título
+  select author_id, title into post_author_id, post_title
+  from public.posts
+  where id = new.post_id;
+
+  -- Obtener el nombre de quien comenta
+  select full_name into commenter_name
+  from public.profiles
+  where id = new.author_id;
+
+  -- Si el que comenta NO es el autor del post, crear notificación
+  if post_author_id != new.author_id then
+    insert into public.notifications (user_id, message)
+    values (
+      post_author_id,
+      commenter_name || ' comentó en tu publicación: "' || left(post_title, 20) || '..."'
+    );
+  end if;
+
+  return new;
+end;
+$$ language plpgsql security definer;
+
+create trigger on_comment_created
+  after insert on public.comments
+  for each row execute procedure public.handle_new_comment_notification();
+
+-- Indices
+create index notifications_user_id_idx on public.notifications(user_id);

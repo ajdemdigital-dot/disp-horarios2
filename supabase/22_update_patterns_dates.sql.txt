@@ -1,0 +1,12 @@
+
+-- 22. UPDATE PATTERNS WITH DATES (US-025)
+-- Añade fechas de vigencia a los patrones recurrentes
+
+-- 1. Añadir columnas start_date y end_date
+-- Usamos valores por defecto para no romper registros existentes (año actual hasta fin de año)
+ALTER TABLE public.availability_patterns
+ADD COLUMN IF NOT EXISTS start_date date NOT NULL DEFAULT CURRENT_DATE,
+ADD COLUMN IF NOT EXISTS end_date date NOT NULL DEFAULT (CURRENT_DATE + INTERVAL '6 months');
+
+-- 2. Asegurar índices para búsquedas por rango de fechas
+CREATE INDEX IF NOT EXISTS patterns_dates_idx ON public.availability_patterns(start_date, end_date);

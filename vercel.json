@@ -1,0 +1,7 @@
+{
+  "cleanUrls": true,
+  "outputDirectory": "dist",
+  "routes": [
+    { "src": "/(.*)", "dest": "/index.html" }
+  ]
+}

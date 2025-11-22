@@ -1,0 +1,82 @@
+
+-- 18. ROLES EXTENDIDOS Y CÓDIGOS DE REGISTRO (System Update)
+
+-- 1. Actualizar el ENUM user_role (Supabase/Postgres)
+-- Nota: Agregar valores a un enum debe hacerse fuera de bloques de transacción en algunas versiones.
+-- Si esto falla en el editor, ejecutar línea a línea.
+ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'COORDINATOR';
+ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'COLLABORATOR';
+-- (Moderator y Admin ya deberían existir del script 01)
+
+-- 2. Tabla de Códigos de Registro
+CREATE TABLE IF NOT EXISTS public.registration_codes (
+  id uuid default gen_random_uuid() primary key,
+  code text not null unique,
+  role user_role not null,
+  is_used boolean default false,
+  created_by uuid references auth.users(id), -- Admin que lo creó
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 3. Seguridad RLS para Códigos
+ALTER TABLE public.registration_codes ENABLE ROW LEVEL SECURITY;
+
+-- Solo los ADMIN pueden ver y crear códigos
+CREATE POLICY "Admins pueden gestionar códigos" 
+ON public.registration_codes 
+FOR ALL 
+USING (
+  exists (select 1 from public.profiles where id = auth.uid() and role = 'ADMIN')
+);
+
+-- 4. Actualizar Trigger de Nuevo Usuario para Validar Código
+-- Esta función REEMPLAZA a la anterior handle_new_user del script 03/full.
+
+CREATE OR REPLACE FUNCTION public.handle_new_user() 
+RETURNS TRIGGER AS $$
+DECLARE
+  reg_code text;
+  code_role user_role;
+  code_record_id uuid;
+BEGIN
+  -- Obtener el código de los metadatos enviados desde el cliente
+  reg_code := new.raw_user_meta_data->>'registration_code';
+
+  -- Verificar si el código existe y no ha sido usado
+  SELECT id, role INTO code_record_id, code_role
+  FROM public.registration_codes
+  WHERE code = reg_code AND is_used = false;
+
+  IF code_record_id IS NULL THEN
+    -- Si no hay código válido, BLOQUEAMOS el registro lanzando una excepción.
+    -- Esto hará que la llamada a signUp falle en el cliente.
+    RAISE EXCEPTION 'Código de registro inválido o ya utilizado. Contacte al administrador.';
+  END IF;
+
+  -- Marcar el código como usado (Single Use)
+  UPDATE public.registration_codes 
+  SET is_used = true 
+  WHERE id = code_record_id;
+
+  -- Crear el perfil con el rol determinado por el código
+  INSERT INTO public.profiles (id, full_name, avatar_url, role)
+  VALUES (
+    new.id, 
+    new.raw_user_meta_data->>'full_name', 
+    'https://ui-avatars.com/api/?name=' || replace(new.raw_user_meta_data->>'full_name', ' ', '+'),
+    code_role -- Asignamos el rol del código
+  );
+
+  RETURN new;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Asegurar que el trigger esté vinculado (si ya existía, el replace function lo actualiza, pero confirmamos)
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
+
+-- 5. Insertar un código maestro de emergencia (Opcional, para bootstrapping si no hay admins)
+-- Descomentar si necesitas crear el primer admin manualmente vía SQL
+-- INSERT INTO public.registration_codes (code, role, is_used) VALUES ('ADMIN-BOOTSTRAP-2024', 'ADMIN', false);

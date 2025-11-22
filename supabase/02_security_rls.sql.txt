@@ -1,0 +1,51 @@
+-- Habilitar RLS en todas las tablas
+alter table public.profiles enable row level security;
+alter table public.posts enable row level security;
+alter table public.comments enable row level security;
+alter table public.votes enable row level security;
+
+-- POLÍTICAS PROFILES
+-- Cualquiera puede ver perfiles
+create policy "Perfiles públicos visibles para todos" 
+on public.profiles for select using ( true );
+
+-- Solo el usuario puede actualizar su propio perfil
+create policy "Usuarios pueden editar su propio perfil" 
+on public.profiles for update using ( auth.uid() = id );
+
+-- POLÍTICAS POSTS
+-- Lectura pública (para usuarios autenticados de la app)
+create policy "Posts visibles para todos los autenticados" 
+on public.posts for select using ( auth.role() = 'authenticated' );
+
+-- Creación solo autenticados
+create policy "Usuarios autenticados pueden crear posts" 
+on public.posts for insert with check ( auth.uid() = author_id );
+
+-- Actualización solo el autor
+create policy "Autores pueden editar sus posts" 
+on public.posts for update using ( auth.uid() = author_id );
+
+-- Eliminación solo el autor (o admin, pendiente implementar lógica admin)
+create policy "Autores pueden borrar sus posts" 
+on public.posts for delete using ( auth.uid() = author_id );
+
+-- POLÍTICAS COMMENTS
+create policy "Comentarios visibles para autenticados" 
+on public.comments for select using ( auth.role() = 'authenticated' );
+
+create policy "Usuarios autenticados pueden comentar" 
+on public.comments for insert with check ( auth.uid() = author_id );
+
+-- POLÍTICAS VOTES
+create policy "Votos visibles para autenticados" 
+on public.votes for select using ( auth.role() = 'authenticated' );
+
+create policy "Usuarios pueden votar" 
+on public.votes for insert with check ( auth.uid() = user_id );
+
+create policy "Usuarios pueden cambiar su voto" 
+on public.votes for update using ( auth.uid() = user_id );
+
+create policy "Usuarios pueden retirar su voto" 
+on public.votes for delete using ( auth.uid() = user_id );

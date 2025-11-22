@@ -1,0 +1,11 @@
+
+-- 30. IMAGE GENERATION SETTINGS (US-TECH-005)
+
+-- 1. Añadir columnas de configuración al perfil
+ALTER TABLE public.profiles 
+ADD COLUMN IF NOT EXISTS image_provider text default 'GEMINI' CHECK (image_provider IN ('GEMINI', 'LOCAL')),
+ADD COLUMN IF NOT EXISTS local_image_endpoint text default 'http://127.0.0.1:7865/v1/generation';
+
+-- Nota: El endpoint por defecto es un placeholder común para APIs locales tipo Gradio/SD.
+-- El usuario deberá cambiarlo en su perfil si su puerto es diferente.
+-- Asegurar que el endpoint es accesible desde el navegador (CORS enable en Fooocus)

@@ -1,0 +1,43 @@
+
+-- 16. AVAILABILITY SYSTEM (US-022, US-023, US-024)
+
+-- 1. Availability Patterns (Semana Tipo)
+-- Define que "User X suele estar disponible los Lunes de 9 a 14".
+CREATE TABLE IF NOT EXISTS public.availability_patterns (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  day_of_week integer not null check (day_of_week between 0 and 6), -- 0=Sun, 6=Sat
+  start_time time not null,
+  end_time time not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 2. Availability Overrides (Excepciones y Lotes)
+-- Define disponibilidad concreta en fechas específicas.
+-- Puede usarse para añadir huecos extra o para bloquear huecos del patrón base (is_available=false).
+CREATE TABLE IF NOT EXISTS public.availability_overrides (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  date date not null,
+  start_time time not null,
+  end_time time not null,
+  is_available boolean default true, -- true = disponible, false = ocupado/bloqueado
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Índices
+CREATE INDEX IF NOT EXISTS patterns_user_day_idx ON public.availability_patterns(user_id, day_of_week);
+CREATE INDEX IF NOT EXISTS overrides_user_date_idx ON public.availability_overrides(user_id, date);
+
+-- Seguridad (RLS)
+ALTER TABLE public.availability_patterns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.availability_overrides ENABLE ROW LEVEL SECURITY;
+
+-- Policies
+-- Lectura: Todo el mundo autenticado puede ver disponibilidad (necesario para el Matching Engine)
+CREATE POLICY "Disponibilidad visible para autenticados" ON public.availability_patterns FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Excepciones visibles para autenticados" ON public.availability_overrides FOR SELECT USING (auth.role() = 'authenticated');
+
+-- Escritura: Solo el propio usuario puede gestionar su horario
+CREATE POLICY "Usuarios gestionan sus patrones" ON public.availability_patterns FOR ALL USING (auth.uid() = user_id);
+CREATE POLICY "Usuarios gestionan sus excepciones" ON public.availability_overrides FOR ALL USING (auth.uid() = user_id);

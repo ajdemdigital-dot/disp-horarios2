@@ -1,0 +1,56 @@
+
+-- 21. ENSURE AVAILABILITY SCHEMA (Reparación)
+-- Ejecuta este script para garantizar que el módulo de horarios funciona.
+
+-- 1. Tabla de Patrones (Horario Semanal)
+CREATE TABLE IF NOT EXISTS public.availability_patterns (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  day_of_week integer not null check (day_of_week between 0 and 6), -- 0=Dom, 6=Sab
+  start_time time not null,
+  end_time time not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 2. Tabla de Excepciones (Bloqueos por fecha específica)
+CREATE TABLE IF NOT EXISTS public.availability_overrides (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  date date not null,
+  start_time time not null,
+  end_time time not null,
+  is_available boolean default false, -- false = ocupado
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 3. Indices para rendimiento
+CREATE INDEX IF NOT EXISTS patterns_user_day_idx ON public.availability_patterns(user_id, day_of_week);
+CREATE INDEX IF NOT EXISTS overrides_user_date_idx ON public.availability_overrides(user_id, date);
+
+-- 4. Seguridad (RLS) - CRÍTICO PARA QUE FUNCIONE EL FRONTEND
+ALTER TABLE public.availability_patterns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.availability_overrides ENABLE ROW LEVEL SECURITY;
+
+-- Limpiar políticas antiguas para evitar conflictos
+DROP POLICY IF EXISTS "Disponibilidad visible para autenticados" ON public.availability_patterns;
+DROP POLICY IF EXISTS "Excepciones visibles para autenticados" ON public.availability_overrides;
+DROP POLICY IF EXISTS "Usuarios gestionan sus patrones" ON public.availability_patterns;
+DROP POLICY IF EXISTS "Usuarios gestionan sus excepciones" ON public.availability_overrides;
+
+-- Políticas de Lectura (Todo usuario autenticado puede ver para hacer matching)
+CREATE POLICY "Disponibilidad visible para autenticados" 
+ON public.availability_patterns FOR SELECT 
+USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Excepciones visibles para autenticados" 
+ON public.availability_overrides FOR SELECT 
+USING (auth.role() = 'authenticated');
+
+-- Políticas de Escritura (Solo el dueño puede editar su horario)
+CREATE POLICY "Usuarios gestionan sus patrones" 
+ON public.availability_patterns FOR ALL 
+USING (auth.uid() = user_id);
+
+CREATE POLICY "Usuarios gestionan sus excepciones" 
+ON public.availability_overrides FOR ALL 
+USING (auth.uid() = user_id);

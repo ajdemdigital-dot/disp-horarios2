@@ -1,0 +1,72 @@
+
+-- 27. TRAINING MODULES SYSTEM (US-EDU-001)
+
+-- 1. Tabla de Módulos (Cursos)
+CREATE TABLE IF NOT EXISTS public.training_modules (
+  id uuid default gen_random_uuid() primary key,
+  title text not null,
+  description text,
+  author_id uuid not null references public.profiles(id),
+  category text,
+  difficulty_level text default 'BEGINNER' check (difficulty_level in ('BEGINNER', 'INTERMEDIATE', 'ADVANCED')),
+  duration_minutes integer default 0,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 2. Tabla de Capítulos/Lecciones
+CREATE TABLE IF NOT EXISTS public.training_chapters (
+  id uuid default gen_random_uuid() primary key,
+  module_id uuid not null references public.training_modules(id) on delete cascade,
+  title text not null,
+  content text, -- Texto enriquecido o descripción
+  video_url text, -- Opcional: Enlace a video (YouTube/Vimeo)
+  "order" integer default 0,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 3. Tabla de Progreso de Usuario
+CREATE TABLE IF NOT EXISTS public.user_training_progress (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  module_id uuid not null references public.training_modules(id) on delete cascade,
+  status text default 'STARTED' check (status in ('STARTED', 'COMPLETED')),
+  completed_at timestamp with time zone,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(user_id, module_id)
+);
+
+-- 4. Seguridad (RLS)
+ALTER TABLE public.training_modules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.training_chapters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_training_progress ENABLE ROW LEVEL SECURITY;
+
+-- Policies Modules
+CREATE POLICY "Ver modulos" ON public.training_modules FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Crear modulos" ON public.training_modules FOR INSERT WITH CHECK (auth.uid() = author_id);
+
+-- Policies Chapters
+CREATE POLICY "Ver capitulos" ON public.training_chapters FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Crear capitulos" ON public.training_chapters FOR INSERT WITH CHECK (
+    EXISTS (SELECT 1 FROM public.training_modules WHERE id = module_id AND author_id = auth.uid())
+);
+
+-- Policies Progress
+CREATE POLICY "Ver propio progreso" ON public.user_training_progress FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Gestionar propio progreso" ON public.user_training_progress FOR ALL USING (auth.uid() = user_id);
+
+-- 5. Trigger de Gamificación (Opcional): +50 puntos al completar curso
+CREATE OR REPLACE FUNCTION public.handle_course_completion()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.status = 'COMPLETED' AND OLD.status <> 'COMPLETED' THEN
+     UPDATE public.profiles 
+     SET points = points + 50 
+     WHERE id = NEW.user_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE TRIGGER on_course_completed
+  AFTER UPDATE ON public.user_training_progress
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_course_completion();

@@ -1,0 +1,60 @@
+
+-- 12. POLLS SYSTEM (US-045)
+-- Sistema para gestionar encuestas y sondeos
+
+-- 1. Actualizar el ENUM post_type
+-- PostgreSQL no permite "ADD VALUE IF NOT EXISTS" directamente en versiones antiguas de una manera simple en bloque,
+-- pero Supabase lo soporta bien. Si falla, significa que ya existe.
+ALTER TYPE post_type ADD VALUE IF NOT EXISTS 'POLL';
+
+-- 2. Tabla de Opciones de Encuesta
+CREATE TABLE IF NOT EXISTS public.poll_options (
+  id uuid default gen_random_uuid() primary key,
+  post_id uuid not null references public.posts(id) on delete cascade,
+  option_text text not null,
+  votes_count integer default 0,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 3. Tabla de Votos de Encuesta (Quién votó qué)
+CREATE TABLE IF NOT EXISTS public.poll_votes (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references public.profiles(id),
+  poll_option_id uuid not null references public.poll_options(id) on delete cascade,
+  post_id uuid not null references public.posts(id) on delete cascade, -- Desnormalizado para RLS y queries fáciles
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(user_id, post_id) -- Un usuario solo puede votar una vez por encuesta
+);
+
+-- 4. Seguridad (RLS)
+ALTER TABLE public.poll_options ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.poll_votes ENABLE ROW LEVEL SECURITY;
+
+-- Policies Poll Options
+CREATE POLICY "Opciones visibles para todos" ON public.poll_options FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Autores pueden crear opciones" ON public.poll_options FOR INSERT WITH CHECK (
+  EXISTS ( SELECT 1 FROM public.posts WHERE id = post_id AND author_id = auth.uid() )
+);
+
+-- Policies Poll Votes
+CREATE POLICY "Votos visibles para todos" ON public.poll_votes FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Usuarios pueden votar en encuestas" ON public.poll_votes FOR INSERT WITH CHECK (auth.uid() = user_id);
+-- Opcional: Permitir cambiar el voto (Update/Delete). Por ahora, solo insert (voto único y final).
+
+-- 5. Automatización (Trigger para contar votos en poll_options)
+CREATE OR REPLACE FUNCTION public.handle_poll_vote()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE public.poll_options
+    SET votes_count = votes_count + 1
+    WHERE id = NEW.poll_option_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_poll_vote_added ON public.poll_votes;
+CREATE TRIGGER on_poll_vote_added
+  AFTER INSERT ON public.poll_votes
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_poll_vote();

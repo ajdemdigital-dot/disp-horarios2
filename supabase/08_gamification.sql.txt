@@ -1,0 +1,88 @@
+-- 8. GAMIFICATION LOGIC
+-- Automatización del sistema de puntos (US-011)
+
+-- Función para sumar puntos
+create or replace function public.increment_points(user_uuid uuid, amount int)
+returns void as $$
+begin
+  update public.profiles
+  set points = points + amount
+  where id = user_uuid;
+end;
+$$ language plpgsql security definer;
+
+-- 1. TRIGGER: Puntos por Nuevo Post (+10 puntos)
+create or replace function public.handle_points_new_post()
+returns trigger as $$
+begin
+  perform public.increment_points(new.author_id, 10);
+  return new;
+end;
+$$ language plpgsql security definer;
+
+create trigger on_post_created_points
+  after insert on public.posts
+  for each row execute procedure public.handle_points_new_post();
+
+-- 2. TRIGGER: Puntos por Nuevo Comentario (+2 puntos al que comenta)
+create or replace function public.handle_points_new_comment()
+returns trigger as $$
+begin
+  perform public.increment_points(new.author_id, 2);
+  return new;
+end;
+$$ language plpgsql security definer;
+
+create trigger on_comment_created_points
+  after insert on public.comments
+  for each row execute procedure public.handle_points_new_comment();
+
+-- 3. TRIGGER: Actualizar puntos al recibir votos
+-- Reemplazamos la función handle_vote_update anterior para incluir la lógica de puntos
+create or replace function public.handle_vote_update()
+returns trigger as $$
+declare
+  post_author uuid;
+begin
+  if (TG_OP = 'INSERT') then
+    -- Nuevo voto: Actualizar conteo en post
+    update public.posts 
+    set votes_count = votes_count + NEW.vote_type
+    where id = NEW.post_id
+    returning author_id into post_author;
+    
+    -- Dar puntos al autor del post (+1 punto por voto positivo, -1 por negativo)
+    -- Solo si el votante no es el mismo autor (evitar farming propio si se permitiera votar propio)
+    if post_author != NEW.user_id then
+        perform public.increment_points(post_author, NEW.vote_type);
+    end if;
+    
+  elsif (TG_OP = 'DELETE') then
+    -- Voto retirado
+    update public.posts 
+    set votes_count = votes_count - OLD.vote_type
+    where id = OLD.post_id
+    returning author_id into post_author;
+
+    -- Retirar los puntos dados
+    if post_author != OLD.user_id then
+        perform public.increment_points(post_author, -OLD.vote_type);
+    end if;
+    
+  elsif (TG_OP = 'UPDATE') then
+    -- Cambio de voto
+    update public.posts 
+    set votes_count = votes_count - OLD.vote_type + NEW.vote_type
+    where id = NEW.post_id
+    returning author_id into post_author;
+    
+    -- Ajustar puntos
+    if post_author != NEW.user_id then
+        perform public.increment_points(post_author, -OLD.vote_type + NEW.vote_type);
+    end if;
+  end if;
+  return null;
+end;
+$$ language plpgsql security definer;
+-- Nota: El trigger on_vote_change ya existe en el script 03, 
+-- al hacer 'create or replace function', PostgreSQL actualizará la lógica llamada por el trigger existente.

@@ -1,0 +1,19 @@
+-- SEED DATA (Opcional)
+-- Solo ejecutar si se quiere poblar la base de datos con datos dummy
+-- NOTA: Para insertar usuarios en auth.users se requiere acceso de servicio/admin, 
+-- por lo que este script inserta directamente en las tablas públicas asumiendo 
+-- que los UUIDs de usuarios ya existen o creándolos manualmente si auth está desactivado.
+
+-- Como no podemos insertar en auth.users directamente con SQL estándar desde el editor sin privilegios especiales,
+-- recomendamos crear un usuario manualmente desde el panel de Authentication de Supabase,
+-- copiar su UUID y usarlo aquí.
+
+-- Ejemplo:
+-- Supongamos que el UUID del usuario creado es '00000000-0000-0000-0000-000000000000'
+
+/*
+INSERT INTO public.posts (author_id, type, title, content, tags, votes_count)
+VALUES 
+('TU_UUID_AQUI', 'NEWS', 'Bienvenida a IOE-Colab', 'Este es el primer post de la plataforma.', ARRAY['General', 'Bienvenida'], 5),
+('TU_UUID_AQUI', 'ACTIVITY_IDEA', 'Uso de ChatGPT en clase', 'Propongo usar prompts para generar ideas.', ARRAY['IA', 'Didáctica'], 10);
+*/
